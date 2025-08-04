@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Allow authenticated users to read and write their own profile data
+    match /artifacts/{appId}/users/{userId}/profile/data {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Allow authenticated users to read all user profiles for search and friend lists
+    // This rule allows reading of the 'profile/data' subcollection for all users.
+    match /artifacts/{appId}/users/{userId} {
+      match /profile/data {
+        allow read: if request.auth != null;
+      }
+    }
+
+    // Allow authenticated users to manage friend requests (public data)
+    match /artifacts/{appId}/public/data/friendRequests/{requestId} {
+      allow read: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.senderId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.receiverId; // Only receiver can accept/reject
+      allow delete: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == resource.data.receiverId);
+    }
+
+    // Allow authenticated users to read and write messages in private chats (public data)
+    match /artifacts/{appId}/public/data/chats/{chatId}/messages/{messageId} {
+      // Ensure only participants of the chat can read/write
+      // The chatId is structured as "user1Id_user2Id" (sorted)
+      allow read, write: if request.auth != null && (
+        chatId.matches(request.auth.uid + '_.*') ||
+        chatId.matches('.*_' + request.auth.uid)
+      );
+    }
+
+    // Allow authenticated users to manage invitation links (public data)
+    match /artifacts/{appId}/public/data/invitations/{inviteId} {
+      allow read: if request.auth != null; // Anyone can read an invitation to check its status
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.senderId; // Only sender can create
+      allow update: if request.auth != null && (request.auth.uid == resource.data.senderId || request.auth.uid == request.resource.data.acceptedBy); // Sender can update, or the one accepting
+      allow delete: if request.auth != null && request.auth.uid == resource.data.senderId; // Only sender can delete
+    }
+
+    // Allow authenticated users to upload files to Firebase Storage
+    match /b/{bucket}/o/chat_files/{chatId}/{fileName} {
+      allow write: if request.auth != null; // Simplified for chat files
+      allow read; // Allow anyone to read uploaded chat files
+    }
+    match /b/{bucket}/o/profile_pictures/{userId}/{fileName} {
+      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null; // Allow authenticated users to read profile pictures
+    }
+  }
+}
